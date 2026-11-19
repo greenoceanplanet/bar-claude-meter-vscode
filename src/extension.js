@@ -6,8 +6,6 @@ const { cachedUsage } = require('./usage')
 
 const QUOTA_COLOR = '#db724f'
 const TIME_COLOR = '#888888'
-const CTX_COLOR = '#5E9E6B'
-const CTX_WARN_COLOR = '#D9534F'
 /** How often to look at the latest transcript (context size, and whether Claude is working). */
 const TRANSCRIPT_POLL_MS = 5_000
 /** A transcript quiet this long after writes means the turn ended. */
@@ -53,7 +51,8 @@ function activate(context) {
     const percent = Math.round((ctx.tokens / window) * 100)
     const item = itemFor('context', 10)
     item.text = contextText(ctx.tokens, window)
-    item.color = percent >= 80 ? CTX_WARN_COLOR : CTX_COLOR
+    // Theme foreground, so it reads on any status bar background; warn with the theme's background.
+    item.backgroundColor = percent >= WARN_AT ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined
     item.tooltip = `컨텍스트 ${formatTokens(ctx.tokens)} / ${formatTokens(window)} (${percent}%)${ctx.model ? ` · ${ctx.model}` : ''}\n최근 Claude Code 세션 기준 · ${ctx.at.toLocaleTimeString()}`
     item.show()
   }
