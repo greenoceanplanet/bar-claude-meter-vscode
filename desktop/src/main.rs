@@ -90,7 +90,13 @@ fn local_clock(ms: i64, now: i64) -> String {
         if (t.wYear, t.wMonth, t.wDay) == (n.wYear, n.wMonth, n.wDay) {
             format!("{:02}:{:02}", t.wHour, t.wMinute)
         } else {
-            format!("{}/{} {:02}:{:02}", t.wMonth, t.wDay, t.wHour, t.wMinute)
+            let i = (t.wDayOfWeek % 7) as usize;
+            let dow = if ko() {
+                ["일", "월", "화", "수", "목", "금", "토"][i]
+            } else {
+                ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][i]
+            };
+            format!("{}/{} {dow} {:02}:{:02}", t.wMonth, t.wDay, t.wHour, t.wMinute)
         }
     }
 }
