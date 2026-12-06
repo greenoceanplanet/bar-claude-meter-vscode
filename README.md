@@ -35,6 +35,16 @@ VS Code counterpart of [bar-claude-meter](https://github.com/greenoceanplanet/ba
 
 From the [Marketplace](https://marketplace.visualstudio.com/items?itemName=greenoceanplanet.bar-claude-meter-vscode), or search "Claude Usage Bar Meter" in the Extensions view.
 
+## Windows tray app
+
+A standalone tray version without VS Code: [download the exe](https://github.com/greenoceanplanet/bar-claude-meter-vscode/releases/tag/desktop-v0.1.0) (source in [`desktop/`](desktop/)).
+
+- Click the tray icon to fetch and show both bars (orange = quota left, gray = time left) with % left and reset time. Nothing is fetched until you click.
+- The icon itself shows the last 5h reading.
+- Same login as above (`~/.claude/.credentials.json`); run Claude Code once if the token has expired.
+- Single ~260 KB exe, ~2 MB RAM, one instance at a time. Unsigned, so SmartScreen may warn on first run (More info → Run anyway).
+- To start with Windows, put a shortcut in `shell:startup`.
+
 ## License
 
 MIT
