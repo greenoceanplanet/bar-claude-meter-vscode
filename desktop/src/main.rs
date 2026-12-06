@@ -11,6 +11,7 @@ use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -58,6 +59,26 @@ fn parse_iso(s: &str) -> Option<i64> {
     Some(secs * 1000)
 }
 
+/// Local wall-clock for a unix ms time: "14:30", or "12/9 14:30" when not today.
+fn local_clock(ms: i64, now: i64) -> String {
+    unsafe fn local(ms: i64) -> SYSTEMTIME {
+        let t = (ms as u64) * 10_000 + 116_444_736_000_000_000;
+        let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+        let (mut utc, mut loc): (SYSTEMTIME, SYSTEMTIME) = (mem::zeroed(), mem::zeroed());
+        FileTimeToSystemTime(&ft, &mut utc);
+        SystemTimeToTzSpecificLocalTime(ptr::null(), &utc, &mut loc);
+        loc
+    }
+    unsafe {
+        let (t, n) = (local(ms), local(now));
+        if (t.wYear, t.wMonth, t.wDay) == (n.wYear, n.wMonth, n.wDay) {
+            format!("{:02}:{:02}", t.wHour, t.wMinute)
+        } else {
+            format!("{}/{} {:02}:{:02}", t.wMonth, t.wDay, t.wHour, t.wMinute)
+        }
+    }
+}
+
 fn format_left(ms: i64) -> String {
     let m = (ms.max(0) + 59_999) / 60_000;
     let (d, h, m) = (m / 1440, m % 1440 / 60, m % 60);
@@ -70,20 +91,29 @@ fn format_left(ms: i64) -> String {
     }
 }
 
-const CELL: i32 = 12;
-const HALF: i32 = 6;
+const BAR_W: i32 = 140; // inner width
+const HALF: i32 = 9;
+const BORDER: u32 = 0xFF70_7070;
 // BGRA, premultiplied alpha
 const ORANGE: u32 = 0xFFD9_7757; // Claude orange #D97757
 const GRAY: u32 = 0xFF8C_8C8C;
 const EMPTY_TOP: u32 = 0x3C3C_3C3C; // faint
 const EMPTY_BOTTOM: u32 = 0x2020_2020;
 
-/// Two-tone bar as a 32bpp bitmap: top half = quota left (orange), bottom half = time left (gray).
-unsafe fn bar_bitmap(quota_left: f64, time_left: Option<f64>, width: usize) -> HBITMAP {
-    let cells = |f: f64| (f.clamp(0.0, 1.0) * width as f64).round() as usize;
-    let top = cells(quota_left);
-    let bottom = time_left.map(cells).unwrap_or(0);
-    let (w, h) = (width as i32 * CELL, 2 * HALF);
+/// Per-channel mix of two premultiplied BGRA colors; c = coverage of `full` (0..1).
+fn mix(empty: u32, full: u32, c: f64) -> u32 {
+    (0..4).fold(0, |acc, k| {
+        let sh = k * 8;
+        let (e, f) = ((empty >> sh) & 0xff, (full >> sh) & 0xff);
+        acc | (((e as f64) + (f as f64 - e as f64) * c).round() as u32) << sh
+    })
+}
+
+/// Continuous two-tone bar: top half = quota left (orange), bottom half = time left (gray).
+/// The edge pixel is blended by its coverage, so small differences still show.
+unsafe fn bar_bitmap(quota_left: f64, time_left: Option<f64>) -> HBITMAP {
+    // 1px box border around [top half | 1px gap | bottom half]
+    let (w, h) = (BAR_W + 2, 2 * HALF + 3);
     let mut bi: BITMAPINFO = mem::zeroed();
     bi.bmiHeader.biSize = mem::size_of::<BITMAPINFOHEADER>() as u32;
     bi.bmiHeader.biWidth = w;
@@ -96,18 +126,20 @@ unsafe fn bar_bitmap(quota_left: f64, time_left: Option<f64>, width: usize) -> H
         return hbm;
     }
     let px = std::slice::from_raw_parts_mut(bits as *mut u32, (w * h) as usize);
+    let qx = quota_left.clamp(0.0, 1.0) * BAR_W as f64;
+    let tx = time_left.unwrap_or(0.0).clamp(0.0, 1.0) * BAR_W as f64;
     for y in 0..h {
         for x in 0..w {
-            let i = (x / CELL) as usize;
-            let gap = x % CELL == CELL - 1;
-            px[(y * w + x) as usize] = if gap {
+            let (ix, iy) = (x - 1, y - 1);
+            let cov = |edge: f64| (edge - ix as f64).clamp(0.0, 1.0);
+            px[(y * w + x) as usize] = if x == 0 || y == 0 || x == w - 1 || y == h - 1 {
+                BORDER
+            } else if iy < HALF {
+                mix(EMPTY_TOP, ORANGE, cov(qx))
+            } else if iy == HALF {
                 0
-            } else if y < HALF {
-                if i < top { ORANGE } else { EMPTY_TOP }
-            } else if i < bottom {
-                GRAY
             } else {
-                EMPTY_BOTTOM
+                mix(EMPTY_BOTTOM, GRAY, cov(tx))
             };
         }
     }
@@ -130,14 +162,16 @@ unsafe fn make_icon(quota_left: f64, time_left: f64) -> HICON {
     let bh = n * 2 / 5;
     let gap = (n / 16).max(1);
     let y0 = (n - 2 * bh - gap) / 2;
-    let fill = |f: f64| (f.clamp(0.0, 1.0) * n as f64).round() as i32;
-    let (qx, tx) = (fill(quota_left), fill(time_left));
+    let edge = |f: f64| f.clamp(0.0, 1.0) * n as f64;
+    let (qx, tx) = (edge(quota_left), edge(time_left));
+    const EMPTY: u32 = 0x5050_5050;
     for y in 0..n {
         for x in 0..n {
+            let cov = |e: f64| (e - x as f64).clamp(0.0, 1.0);
             px[(y * n + x) as usize] = if y >= y0 && y < y0 + bh {
-                if x < qx { ORANGE } else { 0x5050_5050 }
+                mix(EMPTY, ORANGE, cov(qx))
             } else if y >= y0 + bh + gap && y < y0 + 2 * bh + gap {
-                if x < tx { GRAY } else { 0x5050_5050 }
+                mix(EMPTY, GRAY, cov(tx))
             } else {
                 0
             };
@@ -207,8 +241,11 @@ fn report() -> (Vec<Line>, String, Option<(f64, f64)>) {
             for (kind, label, window_ms) in [("five_hour", "5h", 5 * 3_600_000i64), ("seven_day", "7d", 7 * 86_400_000)] {
                 let Some(used) = body[kind]["utilization"].as_f64() else { continue };
                 let left_pct = (100.0 - used).max(0.0);
-                let ms = body[kind]["resets_at"].as_str().and_then(parse_iso).map(|t| (t - now).max(0));
-                let time = ms.map(|m| format!("  {} 후 초기화", format_left(m))).unwrap_or_default();
+                let reset = body[kind]["resets_at"].as_str().and_then(parse_iso);
+                let ms = reset.map(|t| (t - now).max(0));
+                let time = reset
+                    .map(|t| format!("  {} 후 초기화 ({})", format_left(t - now), local_clock(t, now)))
+                    .unwrap_or_default();
                 lines.push(Line {
                     text: format!("{label}   잔량 {left_pct:.0}%{time}"),
                     bar: Some((left_pct / 100.0, ms.map(|m| m as f64 / window_ms as f64))),
@@ -255,7 +292,7 @@ unsafe fn show_menu(hwnd: HWND) {
         let id = 100 + i;
         AppendMenuW(menu, MF_STRING, id, wide(&l.text).as_ptr());
         if let Some((q, t)) = l.bar {
-            let hbm = bar_bitmap(q, t, 8);
+            let hbm = bar_bitmap(q, t);
             let mut mii: MENUITEMINFOW = mem::zeroed();
             mii.cbSize = mem::size_of::<MENUITEMINFOW>() as u32;
             mii.fMask = MIIM_BITMAP;
