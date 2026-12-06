@@ -251,14 +251,13 @@ fn fetch() -> Result<Value, String> {
     }
 }
 
-/// (menu lines, tooltip)
-fn report() -> (Vec<Line>, String, Option<(f64, f64)>) {
+/// (menu lines, icon state)
+fn report() -> (Vec<Line>, Option<(f64, f64)>) {
     match fetch() {
-        Err(e) => (vec![Line { text: e.clone(), bar: None }], format!("Claude: {e}"), None),
+        Err(e) => (vec![Line { text: e, bar: None }], None),
         Ok(body) => {
             let now = now_ms();
             let mut lines = vec![];
-            let mut tip = vec![];
             let mut icon = None;
             for (kind, label, window_ms) in [("five_hour", "5h", 5 * 3_600_000i64), ("seven_day", "7d", 7 * 86_400_000)] {
                 let Some(used) = body[kind]["utilization"].as_f64() else { continue };
@@ -275,31 +274,17 @@ fn report() -> (Vec<Line>, String, Option<(f64, f64)>) {
                 if icon.is_none() {
                     icon = Some((left_pct / 100.0, ms.map(|m| m as f64 / window_ms as f64).unwrap_or(0.0)));
                 }
-                tip.push(format!("{label} {left_pct:.0}%"));
             }
             if lines.is_empty() {
                 lines.push(Line { text: tr("No usage data", "사용량 정보가 없습니다").into(), bar: None });
             }
-            (lines, format!("Claude {}: {}", tr("left", "잔량"), tip.join(" · ")), icon)
+            (lines, icon)
         }
     }
 }
 
-unsafe fn set_tip(hwnd: HWND, tip: &str) {
-    let mut nid: NOTIFYICONDATAW = mem::zeroed();
-    nid.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32;
-    nid.hWnd = hwnd;
-    nid.uID = 1;
-    nid.uFlags = NIF_TIP;
-    for (d, s) in nid.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
-        *d = s;
-    }
-    Shell_NotifyIconW(NIM_MODIFY, &nid);
-}
-
 unsafe fn show_menu(hwnd: HWND) {
-    let (lines, tip, icon) = report();
-    set_tip(hwnd, &tip);
+    let (lines, icon) = report();
     if let Some((q, t)) = icon {
         let h = make_icon(q, t);
         set_icon(hwnd, h);
@@ -384,7 +369,7 @@ fn main() {
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = make_icon(1.0, 1.0);
         CURRENT_ICON.set(nid.hIcon);
-        for (d, s) in nid.szTip.iter_mut().zip(tr("Claude usage (click to check)", "Claude 사용량 (클릭해서 조회)").encode_utf16()) {
+        for (d, s) in nid.szTip.iter_mut().zip(tr("Click to check Claude usage left", "Claude 잔량을 보려면 클릭하세요").encode_utf16()) {
             *d = s;
         }
         Shell_NotifyIconW(NIM_ADD, &nid);
