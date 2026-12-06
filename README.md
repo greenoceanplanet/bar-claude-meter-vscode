@@ -42,7 +42,7 @@ A standalone tray version without VS Code: [download the exe](https://github.com
 - Click the tray icon to fetch and show both bars (orange = quota left, gray = time left) with % left and reset time. Nothing is fetched until you click.
 - The icon itself shows the last 5h reading.
 - Same login as above (`~/.claude/.credentials.json`); run Claude Code once if the token has expired.
-- Lightweight: a single ~270 KB exe using about 3 MB of private memory (stays flat across repeated clicks). One instance at a time. Unsigned, so SmartScreen may warn on first run (More info → Run anyway).
+- Lightweight: a single ~270 KB exe using about 3 MB of private memory. One instance at a time. Unsigned, so SmartScreen may warn on first run (More info → Run anyway).
 - To start with Windows, put a shortcut in `shell:startup`.
 
 ## License
