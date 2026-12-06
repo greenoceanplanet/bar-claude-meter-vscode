@@ -39,7 +39,7 @@ From the [Marketplace](https://marketplace.visualstudio.com/items?itemName=green
 
 A standalone tray version without VS Code: [download the exe](https://github.com/greenoceanplanet/bar-claude-meter-vscode/releases/tag/desktop-v0.1.0) (source in [`desktop/`](desktop/)).
 
-- Click the tray icon to fetch and show both bars (orange = quota left, gray = time left) with % left and reset time. Nothing is fetched until you click.
+- Click the tray icon to fetch and show both bars (orange = quota left, gray = time left) with % left and reset time. Nothing is fetched until you click. The endpoint is rate-limited, so clicking too often may show "Too many requests"; just try again a little later.
 - The icon itself shows the last 5h reading.
 - Same login as above (`~/.claude/.credentials.json`); run Claude Code once if the token has expired.
 - Lightweight: a single ~270 KB exe using about 3 MB of private memory. One instance at a time. Unsigned, so SmartScreen may warn on first run (More info → Run anyway).
