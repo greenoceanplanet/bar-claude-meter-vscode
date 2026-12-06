@@ -21,6 +21,22 @@ const ID_QUIT: usize = 1;
 thread_local! { static CURRENT_ICON: std::cell::Cell<HICON> = const { std::cell::Cell::new(ptr::null_mut()) }; }
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// Korean when the Windows display language is Korean; English otherwise.
+fn ko() -> bool {
+    use std::sync::OnceLock;
+    static KO: OnceLock<bool> = OnceLock::new();
+    *KO.get_or_init(|| unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff == 0x12)
+}
+
+fn tr(en: &'static str, ko_text: &'static str) -> &'static str {
+    if ko() { ko_text } else { en }
+}
+
+#[allow(non_snake_case)]
+fn EXPIRED() -> &'static str {
+    tr("Token expired: run Claude Code once", "토큰 만료: Claude Code를 한 번 실행하세요")
+}
+
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
@@ -83,11 +99,11 @@ fn format_left(ms: i64) -> String {
     let m = (ms.max(0) + 59_999) / 60_000;
     let (d, h, m) = (m / 1440, m % 1440 / 60, m % 60);
     if d > 0 {
-        format!("{d}일 {h}시간")
+        if ko() { format!("{d}일 {h}시간") } else { format!("{d}d {h}h") }
     } else if h > 0 {
-        format!("{h}시간 {m}분")
+        if ko() { format!("{h}시간 {m}분") } else { format!("{h}h {m}m") }
     } else {
-        format!("{m}분")
+        if ko() { format!("{m}분") } else { format!("{m}m") }
     }
 }
 
@@ -204,12 +220,12 @@ fn fetch() -> Result<Value, String> {
     let dir = std::env::var("CLAUDE_CONFIG_DIR")
         .unwrap_or_else(|_| format!("{}\\.claude", std::env::var("USERPROFILE").unwrap_or_default()));
     let text = std::fs::read_to_string(format!("{dir}\\.credentials.json"))
-        .map_err(|_| "Claude Code 로그인 정보가 없습니다".to_string())?;
-    let creds: Value = serde_json::from_str(&text).map_err(|_| "로그인 정보 파일을 읽을 수 없습니다")?;
+        .map_err(|_| tr("Not logged in to Claude Code", "Claude Code 로그인 정보가 없습니다").to_string())?;
+    let creds: Value = serde_json::from_str(&text).map_err(|_| tr("Cannot read the login file", "로그인 정보 파일을 읽을 수 없습니다"))?;
     let oauth = &creds["claudeAiOauth"];
-    let token = oauth["accessToken"].as_str().ok_or("Claude Code 로그인 정보가 없습니다")?;
+    let token = oauth["accessToken"].as_str().ok_or(tr("Not logged in to Claude Code", "Claude Code 로그인 정보가 없습니다"))?;
     if oauth["expiresAt"].as_i64().is_some_and(|e| now_ms() >= e) {
-        return Err("토큰 만료: Claude Code를 한 번 실행하세요".into());
+        return Err(EXPIRED().into());
     }
     let out = Command::new("curl.exe")
         .args(["-s", "-m", "15", "-w", "\n%{http_code}", USAGE_URL])
@@ -217,14 +233,14 @@ fn fetch() -> Result<Value, String> {
         .args(["-H", "anthropic-beta: oauth-2025-04-20", "-H", "Content-Type: application/json"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("curl 실행 실패: {e}"))?;
+        .map_err(|e| format!("{}: {e}", tr("curl failed", "curl 실행 실패")))?;
     let s = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = s.rsplit_once('\n').ok_or("네트워크 오류")?;
+    let (body, code) = s.rsplit_once('\n').ok_or(tr("Network error", "네트워크 오류"))?;
     match code.trim() {
-        "200" => serde_json::from_str(body).map_err(|_| "응답 형식 오류".into()),
-        "401" => Err("토큰 만료: Claude Code를 한 번 실행하세요".into()),
-        "429" => Err("요청이 너무 잦습니다. 잠시 후 다시 시도하세요".into()),
-        "000" => Err("네트워크 오류".into()),
+        "200" => serde_json::from_str(body).map_err(|_| tr("Unexpected response", "응답 형식 오류").into()),
+        "401" => Err(EXPIRED().into()),
+        "429" => Err(tr("Too many requests. Try again later", "요청이 너무 잦습니다. 잠시 후 다시 시도하세요").into()),
+        "000" => Err(tr("Network error", "네트워크 오류").into()),
         c => Err(format!("HTTP {c}")),
     }
 }
@@ -244,10 +260,10 @@ fn report() -> (Vec<Line>, String, Option<(f64, f64)>) {
                 let reset = body[kind]["resets_at"].as_str().and_then(parse_iso);
                 let ms = reset.map(|t| (t - now).max(0));
                 let time = reset
-                    .map(|t| format!("  {} 후 초기화 ({})", format_left(t - now), local_clock(t, now)))
+                    .map(|t| if ko() { format!("  {} 후 초기화 ({})", format_left(t - now), local_clock(t, now)) } else { format!("  resets in {} ({})", format_left(t - now), local_clock(t, now)) })
                     .unwrap_or_default();
                 lines.push(Line {
-                    text: format!("{label}   잔량 {left_pct:.0}%{time}"),
+                    text: format!("{label}   {left_pct:.0}% {}{time}", tr("left", "남음")),
                     bar: Some((left_pct / 100.0, ms.map(|m| m as f64 / window_ms as f64))),
                 });
                 if icon.is_none() {
@@ -256,9 +272,9 @@ fn report() -> (Vec<Line>, String, Option<(f64, f64)>) {
                 tip.push(format!("{label} {left_pct:.0}%"));
             }
             if lines.is_empty() {
-                lines.push(Line { text: "사용량 정보가 없습니다".into(), bar: None });
+                lines.push(Line { text: tr("No usage data", "사용량 정보가 없습니다").into(), bar: None });
             }
-            (lines, format!("Claude 잔량: {}", tip.join(" · ")), icon)
+            (lines, format!("Claude {}: {}", tr("left", "잔량"), tip.join(" · ")), icon)
         }
     }
 }
@@ -302,7 +318,7 @@ unsafe fn show_menu(hwnd: HWND) {
         }
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
-    AppendMenuW(menu, MF_STRING, ID_QUIT, wide("종료").as_ptr());
+    AppendMenuW(menu, MF_STRING, ID_QUIT, wide(tr("Quit", "종료")).as_ptr());
     let mut pt = POINT { x: 0, y: 0 };
     GetCursorPos(&mut pt);
     SetForegroundWindow(hwnd);
@@ -362,7 +378,7 @@ fn main() {
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = make_icon(1.0, 1.0);
         CURRENT_ICON.set(nid.hIcon);
-        for (d, s) in nid.szTip.iter_mut().zip("Claude 사용량 (클릭해서 조회)".encode_utf16()) {
+        for (d, s) in nid.szTip.iter_mut().zip(tr("Claude usage (click to check)", "Claude 사용량 (클릭해서 조회)").encode_utf16()) {
             *d = s;
         }
         Shell_NotifyIconW(NIM_ADD, &nid);
