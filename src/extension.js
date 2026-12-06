@@ -12,18 +12,25 @@ const TRANSCRIPT_POLL_MS = 5_000
 const TURN_IDLE_MS = 15_000
 /** Readings younger than this are reused, so windows and back-to-back triggers share one request. */
 const MIN_FETCH_GAP_MS = 30_000
-/** Reset time in the hover, weekday included: "10. 24. (토) 오후 09:00". */
+/** Reset time in the hover, weekday included: "Sat, 10/24, 09:00 PM" / "10. 24. (토) 오후 09:00". */
 const RESET_FORMAT = { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }
 /** % used from which the item gets the warning / error background. */
 const WARN_AT = 80
 const ERROR_AT = 90
 
-const REASONS = {
-  'no-credentials': 'Claude Code 로그인 정보를 찾지 못함 (~/.claude/.credentials.json)',
-  expired: '토큰 만료 — Claude Code를 한 번 실행하면 갱신됨',
-  'rate-limited': '요청이 많아 잠시 대기 중 (429)',
-  http: 'API 오류',
-  network: '네트워크 오류',
+/** UI strings are English; l10n/bundle.l10n.<lang>.json translates them for VS Code's display language. */
+const t = vscode.l10n.t
+const locale = () => vscode.env.language
+
+function reasonText(reason) {
+  switch (reason) {
+    case 'no-credentials': return t('Claude Code sign-in not found (~/.claude/.credentials.json)')
+    case 'expired': return t('Token expired. Run Claude Code once to renew it')
+    case 'rate-limited': return t('Too many requests, waiting a moment (429)')
+    case 'http': return t('API error')
+    case 'network': return t('Network error')
+    default: return reason
+  }
 }
 
 /** @param {vscode.ExtensionContext} context */
@@ -53,7 +60,11 @@ function activate(context) {
     item.text = contextText(ctx.tokens, window)
     // Theme foreground, so it reads on any status bar background; warn with the theme's background.
     item.backgroundColor = percent >= WARN_AT ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined
-    item.tooltip = `컨텍스트 ${formatTokens(ctx.tokens)} / ${formatTokens(window)} (${percent}%)${ctx.model ? ` · ${ctx.model}` : ''}\n최근 Claude Code 세션 기준 · ${ctx.at.toLocaleTimeString()}`
+    item.tooltip =
+      t('Context {0} / {1} ({2}%)', formatTokens(ctx.tokens), formatTokens(window), percent) +
+      (ctx.model ? ` · ${ctx.model}` : '') +
+      '\n' +
+      t('From the latest Claude Code session · {0}', ctx.at.toLocaleTimeString(locale()))
     item.show()
   }
 
@@ -108,13 +119,17 @@ function activate(context) {
     md.appendMarkdown('**Claude usage**\n\n')
     for (const m of list) {
       const svg = Buffer.from(meterSvg(m, QUOTA_COLOR, TIME_COLOR)).toString('base64')
-      const reset = m.resetsAt ? ` · 리셋 ${m.resetsAt.toLocaleString(vscode.env.language, RESET_FORMAT)}` : ''
-      md.appendMarkdown(`${m.label} ![bar](data:image/svg+xml;base64,${svg}) 남음 **${m.percentLeft}%** (사용 ${m.percentUsed}%)${m.timeLeft ? ` · ${m.timeLeft} 남음` : ''}${reset}\n\n`)
+      const left = t('**{0}%** left ({1}% used)', m.percentLeft, m.percentUsed)
+      const time = m.timeLeft ? ` · ${t('{0} left', m.timeLeft)}` : ''
+      const reset = m.resetsAt ? ` · ${t('resets {0}', m.resetsAt.toLocaleString(locale(), RESET_FORMAT))}` : ''
+      md.appendMarkdown(`${m.label} ![bar](data:image/svg+xml;base64,${svg}) ${left}${time}${reset}\n\n`)
     }
-    md.appendMarkdown(`<span style="color:${QUOTA_COLOR};">위 ▀ = 토큰 잔량</span> · <span style="color:${TIME_COLOR};">아래 ▄ = 시간 잔량</span>\n\n`)
-    if (fetchedAt) md.appendMarkdown(`갱신: ${fetchedAt.toLocaleTimeString()}`)
+    md.appendMarkdown(
+      `<span style="color:${QUOTA_COLOR};">${t('top ▀ = tokens left')}</span> · <span style="color:${TIME_COLOR};">${t('bottom ▄ = time left')}</span>\n\n`,
+    )
+    if (fetchedAt) md.appendMarkdown(t('Updated: {0}', fetchedAt.toLocaleTimeString(locale())))
     if (lastError) md.appendMarkdown(`\n\n$(warning) ${lastError}`)
-    md.appendMarkdown('\n\n클릭하면 새로고침')
+    md.appendMarkdown(`\n\n${t('Click to refresh')}`)
     md.supportThemeIcons = true
     return md
   }
@@ -131,7 +146,7 @@ function activate(context) {
       item.text = '$(pulse) Claude'
       item.color = undefined
       item.backgroundColor = undefined
-      item.tooltip = lastError ? `Claude Usage Bar Meter: ${lastError}` : 'Claude Usage Bar Meter: 불러오는 중…'
+      item.tooltip = lastError ? `Claude Usage Bar Meter: ${lastError}` : `Claude Usage Bar Meter: ${t('Loading…')}`
       item.show()
       return
     }
@@ -158,7 +173,7 @@ function activate(context) {
       if (next.length > 0) limits = next
     }
     if (r.fetchedAt) fetchedAt = new Date(r.fetchedAt)
-    lastError = r.error ? REASONS[r.error.reason] + (r.error.detail ? ` (${r.error.detail})` : '') : undefined
+    lastError = r.error ? reasonText(r.error.reason) + (r.error.detail ? ` (${r.error.detail})` : '') : undefined
     render()
   }
 

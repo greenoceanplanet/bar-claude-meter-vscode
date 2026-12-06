@@ -1,0 +1,17 @@
+{
+  "Claude Code sign-in not found (~/.claude/.credentials.json)": "Claude Code 로그인 정보를 찾지 못함 (~/.claude/.credentials.json)",
+  "Token expired. Run Claude Code once to renew it": "토큰 만료 — Claude Code를 한 번 실행하면 갱신됨",
+  "Too many requests, waiting a moment (429)": "요청이 많아 잠시 대기 중 (429)",
+  "API error": "API 오류",
+  "Network error": "네트워크 오류",
+  "Context {0} / {1} ({2}%)": "컨텍스트 {0} / {1} ({2}%)",
+  "From the latest Claude Code session · {0}": "최근 Claude Code 세션 기준 · {0}",
+  "**{0}%** left ({1}% used)": "남음 **{0}%** (사용 {1}%)",
+  "{0} left": "{0} 남음",
+  "resets {0}": "리셋 {0}",
+  "top ▀ = tokens left": "위 ▀ = 토큰 잔량",
+  "bottom ▄ = time left": "아래 ▄ = 시간 잔량",
+  "Updated: {0}": "갱신: {0}",
+  "Click to refresh": "클릭하면 새로고침",
+  "Loading…": "불러오는 중…"
+}
