@@ -43,7 +43,7 @@ A standalone tray version without VS Code: [download the exe](https://github.com
 - The icon itself shows the last 5h reading.
 - Same login as above (`~/.claude/.credentials.json`); run Claude Code once if the token has expired.
 - Lightweight: a single ~270 KB exe using about 3 MB of private memory. One instance at a time. Unsigned, so SmartScreen may warn on first run (More info → Run anyway).
-- To start with Windows, put a shortcut in `shell:startup`.
+- To start with Windows: press `Win+R`, type `shell:startup`, press Enter, and put a shortcut to the exe in the folder that opens (right-drag the exe there → Create shortcuts here). Delete the shortcut to stop.
 
 ## License
 
