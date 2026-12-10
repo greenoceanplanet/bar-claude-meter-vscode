@@ -1,1 +1,1 @@
-- 트레이 앱 릴리스 exe 파일명에는 버전을 넣지 않는다(`claude-meter-tray.exe`). 자동 시작 등록 경로를 유지하기 위함.
+- Windows용 트레이 앱은 별도 저장소로 분리했다: `d:\Documents\2026.10.21.claude-meter-tray` (https://github.com/greenoceanplanet/bar-claude-meter-tray)
