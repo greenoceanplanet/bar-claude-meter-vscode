@@ -99,11 +99,11 @@ function formatTokens(n) {
   return String(n)
 }
 
-/** Model's window: 1M for a "[1m]" model, Fable and Opus/Sonnet 4.6+ or 5+; 200K otherwise. */
+/** Model's window: 1M for a "[1m]" model, Fable, Opus/Sonnet 4.6+ or 5+, and Haiku 5+; 200K otherwise. */
 function modelWindow(model = '') {
   const m = model.toLowerCase()
   if (/\[1m\]|fable/.test(m)) return 1_000_000
-  if (/(?:opus|sonnet)-4-(?:[6-9]|\d\d)\b/.test(m) || /(?:opus|sonnet)-(?:[5-9]|\d\d)(?:-|\b)/.test(m)) return 1_000_000
+  if (/(?:opus|sonnet)-4-(?:[6-9]|\d\d)\b/.test(m) || /(?:opus|sonnet|haiku)-(?:[5-9]|\d\d)(?:-|\b)/.test(m)) return 1_000_000
   return 200_000
 }
 
