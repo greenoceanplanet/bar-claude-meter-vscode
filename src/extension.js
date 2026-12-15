@@ -183,8 +183,8 @@ function activate(context) {
     }
     const c = claudeContext()
     const showNumbers = config().get('showNumbers', false)
-    // The context follows the last bar with no space.
-    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers)).join(' ') + (c?.text ?? '')
+    // The context follows the last bar after a space.
+    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers)).join(' ') + (c ? ` ${c.text}` : '')
     paint(item, QUOTA_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
     item.tooltip = tooltip(list, 'Claude usage', QUOTA_COLOR, fetchedAt, lastError, c?.line)
     item.show()
@@ -199,7 +199,7 @@ function activate(context) {
     }
     const c = codexContext()
     const item = itemFor('codex', 10)
-    item.text = list.map((m) => meterText(m, config().get('showNumbers', false))).join(' ') + (c?.text ?? '')
+    item.text = list.map((m) => meterText(m, config().get('showNumbers', false))).join(' ') + (c ? ` ${c.text}` : '')
     paint(item, CODEX_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
     item.tooltip = tooltip(list, 'Codex (ChatGPT) usage', CODEX_COLOR, codex.at, undefined, c?.line)
     item.show()

@@ -6,12 +6,12 @@ Claude (orange) and Codex / ChatGPT (blue) 5-hour and weekly usage limits as sta
 VS Code counterpart of [bar-claude-meter](https://github.com/greenoceanplanet/bar-claude-meter).
 
 ```
-5h█████▀▀⠀▏7d██▀▀▀⠀⠀⠀▏C62%   5h██████▀⠀▏7d█████▀▀▏C6%
-└──────── Claude ────────┘   └──────── Codex ────────┘
+5h█████▀▀⠀▏7d██▀▀▀⠀⠀⠀▏ C62%   5h██████▀⠀▏7d█████▀▀▏ C6%
+└──────── Claude ─────────┘   └──────── Codex ────────┘
 ```
 
 - Each bar: top half = quota left, bottom half = time left in the window (`█` both, `▀` quota only, `▄` time only).
-- `C62%` right after a bar: context window used by the latest Claude Code / Codex session (shown once the session replies while this window is open).
+- `C62%` after the bars: context window used by the latest Claude Code / Codex session (shown once the session replies while this window is open).
 - Hover for the two-color bars, % left and reset time. Click to refresh.
 - Background turns yellow at 80% used, red at 90%. Right-click the status bar to hide either meter.
 
