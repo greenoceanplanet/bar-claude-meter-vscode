@@ -5,6 +5,7 @@
   "API error": "API 오류",
   "Network error": "네트워크 오류",
   "Context {0} / {1} ({2}%)": "컨텍스트 {0} / {1} ({2}%)",
+  "From the latest Codex session · {0}": "최근 Codex 세션 기준 · {0}",
   "From the latest Claude Code session · {0}": "최근 Claude Code 세션 기준 · {0}",
   "**{0}%** left ({1}% used)": "남음 **{0}%** (사용 {1}%)",
   "{0} left": "{0} 남음",

@@ -1,8 +1,8 @@
 {
   "name": "bar-claude-meter-vscode",
-  "displayName": "Claude Usage Bar Meter",
-  "description": "Claude 5-hour / weekly usage limits as bars in the VS Code status bar",
-  "version": "0.1.4",
+  "displayName": "Claude/Codex Bar Meter",
+  "description": "Claude and Codex (ChatGPT) 5-hour / weekly usage limits and context as bars in the VS Code status bar",
+  "version": "0.2.0",
   "publisher": "greenoceanplanet",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -16,10 +16,10 @@
   "l10n": "./l10n",
   "contributes": {
     "commands": [
-      { "command": "barClaudeMeter.refresh", "title": "Claude Usage Bar Meter: Refresh" }
+      { "command": "barClaudeMeter.refresh", "title": "Claude/Codex Bar Meter: Refresh" }
     ],
     "configuration": {
-      "title": "Claude Usage Bar Meter",
+      "title": "Claude/Codex Bar Meter",
       "properties": {
         "barClaudeMeter.barWidth": {
           "type": "number",
@@ -31,7 +31,17 @@
         "barClaudeMeter.showContext": {
           "type": "boolean",
           "default": true,
-          "description": "Show the context window used by the latest Claude Code session (read from its local transcript)."
+          "description": "Show the context window used by the latest Claude Code and Codex sessions (read from their local logs)."
+        },
+        "barClaudeMeter.showClaude": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the Claude 5-hour / weekly limits."
+        },
+        "barClaudeMeter.showCodex": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show Codex (ChatGPT) 5-hour / weekly limits, read from the local Codex session logs (~/.codex/sessions)."
         },
         "barClaudeMeter.showNumbers": {
           "type": "boolean",

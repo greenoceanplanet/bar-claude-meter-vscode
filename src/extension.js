@@ -1,10 +1,12 @@
 const path = require('node:path')
 const vscode = require('vscode')
+const { readCodexLimits } = require('./codex')
 const { latestTranscript, readContext } = require('./context')
 const { contextText, contextWindowFor, formatTokens, limitsFromUsage, meters, meterSvg, meterText } = require('./meter')
 const { cachedUsage } = require('./usage')
 
 const QUOTA_COLOR = '#db724f'
+const CODEX_COLOR = '#5B9DFF'
 const TIME_COLOR = '#888888'
 /** How often to look at the latest transcript (context size, and whether Claude is working). */
 const TRANSCRIPT_POLL_MS = 5_000
@@ -12,6 +14,8 @@ const TRANSCRIPT_POLL_MS = 5_000
 const TURN_IDLE_MS = 15_000
 /** Readings younger than this are reused, so windows and back-to-back triggers share one request. */
 const MIN_FETCH_GAP_MS = 30_000
+/** How often to look at Codex's session logs (a local read, no request). */
+const CODEX_POLL_MS = 15_000
 /** Reset time in the hover, weekday included: "Sat, 10/24, 09:00 PM" / "10. 24. (토) 오후 09:00". */
 const RESET_FORMAT = { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }
 /** % used from which the item gets the warning / error background. */
@@ -41,6 +45,7 @@ function activate(context) {
   let fetchedAt
   let lastError
   let ctx
+  let codex
   /** Last seen transcript write, and whether a turn looks under way. */
   let lastMtime
   let lastChangeAt = 0
@@ -49,23 +54,41 @@ function activate(context) {
 
   const config = () => vscode.workspace.getConfiguration('barClaudeMeter')
 
-  function renderContext() {
-    if (!config().get('showContext', true) || !ctx) {
-      items.get('context')?.hide()
-      return
-    }
+  /** Context of the latest Claude Code session, for the end of the bar: text, percent and tooltip line. */
+  function claudeContext() {
+    if (!config().get('showContext', true) || !ctx) return undefined
     const window = contextWindowFor(ctx.tokens, ctx.model)
     const percent = Math.round((ctx.tokens / window) * 100)
-    const item = itemFor('context', 10)
-    item.text = contextText(ctx.tokens, window)
-    // Theme foreground, so it reads on any status bar background; warn with the theme's background.
-    item.backgroundColor = percent >= WARN_AT ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined
-    item.tooltip =
+    const line =
       t('Context {0} / {1} ({2}%)', formatTokens(ctx.tokens), formatTokens(window), percent) +
       (ctx.model ? ` · ${ctx.model}` : '') +
-      '\n' +
+      ' · ' +
       t('From the latest Claude Code session · {0}', ctx.at.toLocaleTimeString(locale()))
-    item.show()
+    return { text: contextText(ctx.tokens, window), percent, line }
+  }
+
+  /** The same for Codex. Like Claude's, only a reply since this window opened counts. */
+  function codexContext() {
+    const c = codex?.context
+    if (!config().get('showContext', true) || !c || codex.at.getTime() < openedAt) return undefined
+    const percent = Math.round((c.tokens / c.window) * 100)
+    const line =
+      t('Context {0} / {1} ({2}%)', formatTokens(c.tokens), formatTokens(c.window), percent) +
+      ' · ' +
+      t('From the latest Codex session · {0}', codex.at.toLocaleTimeString(locale()))
+    return { text: contextText(c.tokens, c.window), percent, line }
+  }
+
+  /** Colors: the brand color, the theme's warning/error background from 80%/90% (context only warns). */
+  function paint(item, color, worst, contextPercent = 0) {
+    const warn = Math.max(worst, contextPercent) >= WARN_AT
+    item.color = warn ? undefined : color
+    item.backgroundColor =
+      worst >= ERROR_AT
+        ? new vscode.ThemeColor('statusBarItem.errorBackground')
+        : warn
+          ? new vscode.ThemeColor('statusBarItem.warningBackground')
+          : undefined
   }
 
   /**
@@ -100,12 +123,14 @@ function activate(context) {
     }
   }
 
+  const NAMES = { usage: 'Claude Bar Meter', codex: 'Codex Bar Meter' }
+
   function itemFor(kind, index) {
     let item = items.get(kind)
     if (!item) {
-      // Right side: higher priority sits further left, so usage comes before context.
+      // Right side: higher priority sits further left, so Claude comes before Codex.
       item = vscode.window.createStatusBarItem(`barClaudeMeter.${kind}`, vscode.StatusBarAlignment.Right, 1000 - index)
-      item.name = `Claude ${kind}`
+      item.name = NAMES[kind] ?? kind
       item.command = 'barClaudeMeter.refresh'
       items.set(kind, item)
       context.subscriptions.push(item)
@@ -113,55 +138,79 @@ function activate(context) {
     return item
   }
 
-  function tooltip(list) {
+  function tooltip(list, title, color, updated, error, extra) {
     const md = new vscode.MarkdownString()
     md.supportHtml = true
-    md.appendMarkdown('**Claude usage**\n\n')
+    md.appendMarkdown(`**${title}**\n\n`)
     for (const m of list) {
-      const svg = Buffer.from(meterSvg(m, QUOTA_COLOR, TIME_COLOR)).toString('base64')
+      const svg = Buffer.from(meterSvg(m, color, TIME_COLOR)).toString('base64')
       const left = t('**{0}%** left ({1}% used)', m.percentLeft, m.percentUsed)
       const time = m.timeLeft ? ` · ${t('{0} left', m.timeLeft)}` : ''
       const reset = m.resetsAt ? ` · ${t('resets {0}', m.resetsAt.toLocaleString(locale(), RESET_FORMAT))}` : ''
       md.appendMarkdown(`${m.label} ![bar](data:image/svg+xml;base64,${svg}) ${left}${time}${reset}\n\n`)
     }
     md.appendMarkdown(
-      `<span style="color:${QUOTA_COLOR};">${t('top ▀ = tokens left')}</span> · <span style="color:${TIME_COLOR};">${t('bottom ▄ = time left')}</span>\n\n`,
+      `<span style="color:${color};">${t('top ▀ = tokens left')}</span> · <span style="color:${TIME_COLOR};">${t('bottom ▄ = time left')}</span>\n\n`,
     )
-    if (fetchedAt) md.appendMarkdown(t('Updated: {0}', fetchedAt.toLocaleTimeString(locale())))
-    if (lastError) md.appendMarkdown(`\n\n$(warning) ${lastError}`)
+    if (extra) md.appendMarkdown(`${extra}\n\n`)
+    if (updated) md.appendMarkdown(t('Updated: {0}', updated.toLocaleTimeString(locale())))
+    if (error) md.appendMarkdown(`\n\n$(warning) ${error}`)
     md.appendMarkdown(`\n\n${t('Click to refresh')}`)
     md.supportThemeIcons = true
     return md
   }
 
   function render() {
-    const width = config().get('barWidth', 8)
-    const showNumbers = config().get('showNumbers', false)
-    const list = meters(limits, new Date(), width)
-    renderContext()
+    renderClaude()
+    renderCodex()
+  }
 
-    // One item for every limit (5h, 7d, …), sharing one tooltip; the worst limit sets the colors.
+  /** One item for every limit (5h, 7d, …) plus the context, sharing one tooltip; the worst limit sets the colors. */
+  function renderClaude() {
+    if (!config().get('showClaude', true)) {
+      items.get('usage')?.hide()
+      return
+    }
+    const list = meters(limits, new Date(), config().get('barWidth', 8))
     const item = itemFor('usage', 0)
     if (list.length === 0) {
       item.text = '$(pulse) Claude'
       item.color = undefined
       item.backgroundColor = undefined
-      item.tooltip = lastError ? `Claude Usage Bar Meter: ${lastError}` : `Claude Usage Bar Meter: ${t('Loading…')}`
+      item.tooltip = lastError ? `Claude Bar Meter: ${lastError}` : `Claude Bar Meter: ${t('Loading…')}`
       item.show()
       return
     }
-
-    const worst = Math.max(...list.map((m) => m.percentUsed))
-    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers)).join(' ')
-    item.color = worst >= WARN_AT ? undefined : QUOTA_COLOR
-    item.backgroundColor =
-      worst >= ERROR_AT
-        ? new vscode.ThemeColor('statusBarItem.errorBackground')
-        : worst >= WARN_AT
-          ? new vscode.ThemeColor('statusBarItem.warningBackground')
-          : undefined
-    item.tooltip = tooltip(list)
+    const c = claudeContext()
+    const showNumbers = config().get('showNumbers', false)
+    // The context follows the last bar with no space.
+    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers)).join(' ') + (c?.text ?? '')
+    paint(item, QUOTA_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
+    item.tooltip = tooltip(list, 'Claude usage', QUOTA_COLOR, fetchedAt, lastError, c?.line)
     item.show()
+  }
+
+  /** Codex (ChatGPT) limits and context, from its local session logs; hidden when there are none. */
+  function renderCodex() {
+    const list = config().get('showCodex', true) && codex ? meters(codex.limits, new Date(), config().get('barWidth', 8)) : []
+    if (list.length === 0) {
+      items.get('codex')?.hide()
+      return
+    }
+    const c = codexContext()
+    const item = itemFor('codex', 10)
+    item.text = list.map((m) => meterText(m, config().get('showNumbers', false))).join(' ') + (c?.text ?? '')
+    paint(item, CODEX_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
+    item.tooltip = tooltip(list, 'Codex (ChatGPT) usage', CODEX_COLOR, codex.at, undefined, c?.line)
+    item.show()
+  }
+
+  async function refreshCodex() {
+    const next = await readCodexLimits()
+    if (JSON.stringify(next) !== JSON.stringify(codex)) {
+      codex = next
+      renderCodex()
+    }
   }
 
   const cacheFile = path.join(context.globalStorageUri.fsPath, 'usage.json')
@@ -180,8 +229,9 @@ function activate(context) {
   // Keep the time bar moving between fetches.
   const tick = setInterval(render, 60_000)
   const watch = setInterval(watchTranscript, TRANSCRIPT_POLL_MS)
+  const watchCodex = setInterval(refreshCodex, CODEX_POLL_MS)
   context.subscriptions.push(
-    { dispose: () => { clearInterval(tick); clearInterval(watch) } },
+    { dispose: () => { clearInterval(tick); clearInterval(watch); clearInterval(watchCodex) } },
     vscode.commands.registerCommand('barClaudeMeter.refresh', () => refresh(true)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('barClaudeMeter')) render()
@@ -192,6 +242,7 @@ function activate(context) {
   render()
   void refresh()
   void watchTranscript()
+  void refreshCodex()
 }
 
 function deactivate() { }

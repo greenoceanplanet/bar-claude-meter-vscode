@@ -63,3 +63,32 @@ test('cachedUsage reuses a fresh reading and honors a cooldown without calling t
   assert.equal(r.error.reason, 'rate-limited')
   assert.deepEqual(r.body, body)
 })
+
+test('lastLimits reads Codex rate limits and zeroes expired windows', () => {
+  const { lastLimits } = require('../src/codex')
+  const now = Date.parse('2026-10-21T12:00:00Z')
+  const line = JSON.stringify({
+    timestamp: '2026-10-21T11:59:00Z',
+    payload: {
+      rate_limits: {
+        primary: { used_percent: 46, window_minutes: 300, resets_at: now / 1000 + 3600 },
+        secondary: { used_percent: 21, window_minutes: 10080, resets_at: now / 1000 - 10 },
+      },
+    },
+  })
+  const r = lastLimits(`{"x":1}\n${line}\n`, now)
+  assert.deepEqual(r.limits.map((l) => [l.kind, l.percentUsed]), [['five_hour', 46], ['seven_day', 0]])
+  assert.equal(r.limits[1].resetsAt, undefined)
+  assert.equal(lastLimits('{"a":1}\n', now), undefined)
+})
+
+test('lastLimits returns Codex context from the same event', () => {
+  const { lastLimits } = require('../src/codex')
+  const line = JSON.stringify({
+    payload: {
+      info: { last_token_usage: { input_tokens: 51_680 }, model_context_window: 258_400 },
+      rate_limits: { primary: { used_percent: 5, window_minutes: 300, resets_at: 4_000_000_000 } },
+    },
+  })
+  assert.deepEqual(lastLimits(line, 0).context, { tokens: 51_680, window: 258_400 })
+})
