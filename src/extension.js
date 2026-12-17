@@ -1,6 +1,6 @@
 const path = require('node:path')
 const vscode = require('vscode')
-const { readCodexLimits } = require('./codex')
+const { fetchCodexUsage, limitsFromCodexUsage, mergeCodex, readCodexLimits } = require('./codex')
 const { latestTranscript, readContext } = require('./context')
 const { contextText, contextWindowFor, formatTokens, limitsFromUsage, meters, meterSvg, meterText } = require('./meter')
 const { cachedUsage } = require('./usage')
@@ -16,6 +16,8 @@ const TURN_IDLE_MS = 15_000
 const MIN_FETCH_GAP_MS = 30_000
 /** How often to look at Codex's session logs (a local read, no request). */
 const CODEX_POLL_MS = 15_000
+/** Codex's usage endpoint is also asked this often, to catch what the logs never saw (other devices, a hit limit). */
+const CODEX_FETCH_MS = 5 * 60_000
 /** Reset time in the hover, weekday included: "Sat, 10/24, 09:00 PM" / "10. 24. (토) 오후 09:00". */
 const RESET_FORMAT = { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }
 /** % used from which the item gets the warning / error background. */
@@ -26,10 +28,10 @@ const ERROR_AT = 90
 const t = vscode.l10n.t
 const locale = () => vscode.env.language
 
-function reasonText(reason) {
+function reasonText(reason, codex = false) {
   switch (reason) {
     case 'no-credentials': return t('Claude Code sign-in not found (~/.claude/.credentials.json)')
-    case 'expired': return t('Token expired. Run Claude Code once to renew it')
+    case 'expired': return codex ? t('Token expired. Run Codex once to renew it') : t('Token expired. Run Claude Code once to renew it')
     case 'rate-limited': return t('Too many requests, waiting a moment (429)')
     case 'http': return t('API error')
     case 'network': return t('Network error')
@@ -45,7 +47,15 @@ function activate(context) {
   let fetchedAt
   let lastError
   let ctx
+  /** What shows for Codex: the newer of the endpoint's reading and the log's. */
   let codex
+  let codexApi
+  let codexLog
+  let codexError
+  /** Latest log reading's time, when it last moved, and whether a Codex turn looks under way. */
+  let codexLogAt
+  let codexChangeAt = 0
+  let codexWorking = false
   /** Last seen transcript write, and whether a turn looks under way. */
   let lastMtime
   let lastChangeAt = 0
@@ -70,12 +80,12 @@ function activate(context) {
   /** The same for Codex. Like Claude's, only a reply since this window opened counts. */
   function codexContext() {
     const c = codex?.context
-    if (!config().get('showContext', true) || !c || codex.at.getTime() < openedAt) return undefined
+    if (!config().get('showContext', true) || !c || !codex.contextAt || codex.contextAt.getTime() < openedAt) return undefined
     const percent = Math.round((c.tokens / c.window) * 100)
     const line =
       t('Context {0} / {1} ({2}%)', formatTokens(c.tokens), formatTokens(c.window), percent) +
       ' · ' +
-      t('From the latest Codex session · {0}', codex.at.toLocaleTimeString(locale()))
+      t('From the latest Codex session · {0}', codex.contextAt.toLocaleTimeString(locale()))
     return { text: contextText(c.tokens, c.window), percent, line }
   }
 
@@ -201,21 +211,53 @@ function activate(context) {
     const item = itemFor('codex', 10)
     item.text = list.map((m) => meterText(m, config().get('showNumbers', false))).join(' ') + (c ? ` ${c.text}` : '')
     paint(item, CODEX_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
-    item.tooltip = tooltip(list, 'Codex (ChatGPT) usage', CODEX_COLOR, codex.at, undefined, c?.line)
+    item.tooltip = tooltip(list, 'Codex (ChatGPT) usage', CODEX_COLOR, codex.at, codexError, c?.line)
     item.show()
   }
 
-  async function refreshCodex() {
-    const next = await readCodexLimits()
+  /** The log is a local read: live percent while Codex runs. A turn that just ended also asks the endpoint. */
+  async function refreshCodexLog() {
+    codexLog = await readCodexLimits()
+    const at = codexLog?.at.getTime()
+    const now = Date.now()
+    let turnEnded = false
+    if (at !== codexLogAt) {
+      const first = codexLogAt === undefined
+      codexLogAt = at
+      codexChangeAt = now
+      codexWorking = !first
+    } else if (codexWorking && now - codexChangeAt >= TURN_IDLE_MS) {
+      codexWorking = false
+      turnEnded = true
+    }
+    mergeCodexState()
+    if (turnEnded) void refreshCodexApi()
+  }
+
+  function mergeCodexState() {
+    const next = mergeCodex(codexApi, codexLog)
     if (JSON.stringify(next) !== JSON.stringify(codex)) {
       codex = next
       renderCodex()
     }
   }
 
+  /** Codex's usage endpoint, through its own cache file (shared by windows, with a 429 cooldown). */
+  async function refreshCodexApi(force = false) {
+    const r = await cachedUsage(codexCacheFile, MIN_FETCH_GAP_MS, force === true, fetchCodexUsage)
+    const limitsNow = r.body ? limitsFromCodexUsage(r.body) : []
+    codexApi = limitsNow.length > 0 && r.fetchedAt ? { limits: limitsNow, at: new Date(r.fetchedAt) } : codexApi
+    // Without a ChatGPT login (API-key sign-in) the logs alone are fine, so that is no error.
+    codexError = r.error && r.error.reason !== 'no-credentials' ? reasonText(r.error.reason, true) + (r.error.detail ? ` (${r.error.detail})` : '') : undefined
+    mergeCodexState()
+    renderCodex()
+  }
+
   const cacheFile = path.join(context.globalStorageUri.fsPath, 'usage.json')
+  const codexCacheFile = path.join(context.globalStorageUri.fsPath, 'codex-usage.json')
   /** force: a click, which skips the cache's freshness (never its 429 cooldown). */
   async function refresh(force = false) {
+    if (force === true) void refreshCodexApi(true)
     const r = await cachedUsage(cacheFile, MIN_FETCH_GAP_MS, force === true)
     if (r.body) {
       const next = limitsFromUsage(r.body)
@@ -229,9 +271,10 @@ function activate(context) {
   // Keep the time bar moving between fetches.
   const tick = setInterval(render, 60_000)
   const watch = setInterval(watchTranscript, TRANSCRIPT_POLL_MS)
-  const watchCodex = setInterval(refreshCodex, CODEX_POLL_MS)
+  const watchCodex = setInterval(refreshCodexLog, CODEX_POLL_MS)
+  const fetchCodex = setInterval(refreshCodexApi, CODEX_FETCH_MS)
   context.subscriptions.push(
-    { dispose: () => { clearInterval(tick); clearInterval(watch); clearInterval(watchCodex) } },
+    { dispose: () => { clearInterval(tick); clearInterval(watch); clearInterval(watchCodex); clearInterval(fetchCodex) } },
     vscode.commands.registerCommand('barClaudeMeter.refresh', () => refresh(true)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('barClaudeMeter')) render()
@@ -242,7 +285,8 @@ function activate(context) {
   render()
   void refresh()
   void watchTranscript()
-  void refreshCodex()
+  void refreshCodexLog()
+  void refreshCodexApi()
 }
 
 function deactivate() { }

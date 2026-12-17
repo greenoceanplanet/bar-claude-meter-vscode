@@ -2,7 +2,7 @@
   "name": "bar-claude-meter-vscode",
   "displayName": "Claude/Codex Bar Meter",
   "description": "Claude and Codex (ChatGPT) 5-hour / weekly usage limits and context as bars in the VS Code status bar",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "greenoceanplanet",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -41,7 +41,7 @@
         "barClaudeMeter.showCodex": {
           "type": "boolean",
           "default": true,
-          "description": "Show Codex (ChatGPT) 5-hour / weekly limits, read from the local Codex session logs (~/.codex/sessions)."
+          "description": "Show Codex (ChatGPT) 5-hour / weekly limits, from the local Codex session logs (~/.codex/sessions) and ChatGPT's usage endpoint."
         },
         "barClaudeMeter.showNumbers": {
           "type": "boolean",

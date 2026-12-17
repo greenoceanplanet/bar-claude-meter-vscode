@@ -92,3 +92,58 @@ test('lastLimits returns Codex context from the same event', () => {
   })
   assert.deepEqual(lastLimits(line, 0).context, { tokens: 51_680, window: 258_400 })
 })
+
+test('lastLimits reads a usage-limit error after the last reading as 100% on the fullest window', () => {
+  const { lastLimits } = require('../src/codex')
+  const now = Date.parse('2026-10-21T12:00:00Z')
+  const reading = JSON.stringify({
+    timestamp: '2026-10-21T11:50:00Z',
+    payload: {
+      rate_limits: {
+        limit_id: 'codex',
+        primary: { used_percent: 99, window_minutes: 300, resets_at: now / 1000 + 3600 },
+        secondary: { used_percent: 19, window_minutes: 10080, resets_at: now / 1000 + 86400 },
+      },
+    },
+  })
+  // Codex then logs an empty "premium" reading and the error itself.
+  const premium = JSON.stringify({ timestamp: '2026-10-21T11:55:00Z', payload: { rate_limits: { limit_id: 'premium', primary: null, secondary: null } } })
+  const hit = JSON.stringify({
+    timestamp: '2026-10-21T11:55:01Z',
+    payload: { type: 'task_complete', error: { message: 'You hit your usage limit', codex_error_info: 'usage_limit_exceeded' } },
+  })
+  const r = lastLimits([reading, premium, hit].join('\n'), now)
+  assert.deepEqual(r.limits.map((l) => [l.kind, l.percentUsed]), [['five_hour', 100], ['seven_day', 19]])
+  assert.equal(r.at.toISOString(), '2026-10-21T11:55:01.000Z')
+  // The same error before a newer reading changes nothing, and after the reset the window is back to 0%.
+  assert.equal(lastLimits([hit, reading].join('\n'), now).limits[0].percentUsed, 99)
+  assert.equal(lastLimits([reading, hit].join('\n'), now + 7200_000).limits[0].percentUsed, 0)
+})
+
+test('limitsFromCodexUsage maps the usage endpoint and honours limit_reached', () => {
+  const { limitsFromCodexUsage } = require('../src/codex')
+  const body = {
+    rate_limit: {
+      allowed: true,
+      limit_reached: false,
+      primary_window: { used_percent: 39, limit_window_seconds: 18000, reset_at: 1_800_000_000 },
+      secondary_window: { used_percent: 25, limit_window_seconds: 604800, reset_at: 1_800_100_000 },
+    },
+  }
+  assert.deepEqual(limitsFromCodexUsage(body).map((l) => [l.kind, l.percentUsed]), [['five_hour', 39], ['seven_day', 25]])
+  assert.equal(limitsFromCodexUsage(body)[0].resetsAt, '2027-01-15T08:00:00.000Z')
+  body.rate_limit.limit_reached = true
+  assert.deepEqual(limitsFromCodexUsage(body).map((l) => l.percentUsed), [100, 25])
+  assert.deepEqual(limitsFromCodexUsage({ rate_limit: null }), [])
+})
+
+test('mergeCodex takes the newer reading and keeps the log context', () => {
+  const { mergeCodex } = require('../src/codex')
+  const api = { limits: [{ kind: 'five_hour', percentUsed: 40 }], at: new Date(2000) }
+  const log = { limits: [{ kind: 'five_hour', percentUsed: 30 }], context: { tokens: 1, window: 2 }, at: new Date(1000) }
+  assert.equal(mergeCodex(api, log).limits[0].percentUsed, 40)
+  assert.deepEqual(mergeCodex(api, log).context, { tokens: 1, window: 2 })
+  assert.equal(mergeCodex(api, { ...log, at: new Date(3000) }).limits[0].percentUsed, 30)
+  assert.equal(mergeCodex(undefined, log).limits[0].percentUsed, 30)
+  assert.equal(mergeCodex(undefined, undefined), undefined)
+})

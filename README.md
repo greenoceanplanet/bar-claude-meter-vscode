@@ -23,9 +23,13 @@ VS Code counterpart of [bar-claude-meter](https://github.com/greenoceanplanet/ba
   Claude Code turn starts and ends (seen from its transcript file), and on click. Readings are shared
   across windows for 30 s, and a 429 pauses all requests for 5 minutes.
 - Claude context: the last main-loop request's input + cache tokens in `~/.claude/projects/<workspace>/*.jsonl`.
-- Codex: no request and no login. Codex CLI writes its limits and token counts into its session logs
-  (`~/.codex/sessions/**/rollout-*.jsonl`, or `$CODEX_HOME`); the latest entry is read every 15 s.
-  The numbers are as of Codex's last activity, and a window whose reset time has passed shows 0% used.
+- Codex, two sources, the newer reading wins:
+  - Session logs (`~/.codex/sessions/**/rollout-*.jsonl`, or `$CODEX_HOME`), read every 15 s: live percent while Codex runs.
+    A usage-limit error in the log reads as 100% (Codex stops reporting limits once one is hit).
+  - Codex's own login (`~/.codex/auth.json`) and `chatgpt.com/backend-api/wham/usage`, the endpoint behind Codex's `/status`:
+    asked when a window opens, when a Codex turn ends, every 5 minutes and on click. It also covers use on other devices.
+    Same 30 s shared cache and 429 cooldown as Claude's. Without this login (API-key sign-in) the logs alone are used.
+  - A window whose reset time has passed shows 0% used.
 
 ## Settings
 
@@ -35,7 +39,7 @@ VS Code counterpart of [bar-claude-meter](https://github.com/greenoceanplanet/ba
 | `barClaudeMeter.showNumbers` | false | Show % left and time left next to bars |
 | `barClaudeMeter.showContext` | true | Show `C%` (Claude, and Codex in blue) |
 | `barClaudeMeter.showClaude` | true | Show the Claude limits bar |
-| `barClaudeMeter.showCodex` | true | Show the Codex (ChatGPT) bar, read from `~/.codex/sessions` |
+| `barClaudeMeter.showCodex` | true | Show the Codex (ChatGPT) bar |
 
 ## Install
 
