@@ -2,9 +2,11 @@ const path = require('node:path')
 const vscode = require('vscode')
 const { fetchCodexUsage, limitsFromCodexUsage, mergeCodex, readCodexLimits } = require('./codex')
 const { latestTranscript, readContext } = require('./context')
-const { contextText, contextWindowFor, formatTokens, limitsFromUsage, meters, meterSvg, meterText } = require('./meter')
+const { contextText, contextWindowFor, formatTokens, limitsFromUsage, meters, meterLabel, meterSvg, meterText } = require('./meter')
 const { cachedUsage } = require('./usage')
 
+// The block characters line up in Windows' fonts only; elsewhere the bars come from our icon font.
+const BAR_ICONS = process.platform !== 'win32'
 const QUOTA_COLOR = '#db724f'
 const CODEX_COLOR = '#5B9DFF'
 const TIME_COLOR = '#888888'
@@ -185,6 +187,7 @@ function activate(context) {
     const item = itemFor('usage', 0)
     if (list.length === 0) {
       item.text = '$(pulse) Claude'
+      item.accessibilityInformation = undefined
       item.color = undefined
       item.backgroundColor = undefined
       item.tooltip = lastError ? `Claude Bar Meter: ${lastError}` : `Claude Bar Meter: ${t('Loading…')}`
@@ -194,7 +197,8 @@ function activate(context) {
     const c = claudeContext()
     const showNumbers = config().get('showNumbers', false)
     // The context follows the last bar after a space.
-    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers)).join(' ') + (c ? ` ${c.text}` : '')
+    item.text = (lastError ? '$(warning) ' : '') + list.map((m) => meterText(m, showNumbers, BAR_ICONS)).join(' ') + (c ? ` ${c.text}` : '')
+    item.accessibilityInformation = { label: `Claude ${meterLabel(list)}${c ? ` ${c.text}` : ''}` }
     paint(item, QUOTA_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
     item.tooltip = tooltip(list, 'Claude usage', QUOTA_COLOR, fetchedAt, lastError, c?.line)
     item.show()
@@ -209,7 +213,8 @@ function activate(context) {
     }
     const c = codexContext()
     const item = itemFor('codex', 10)
-    item.text = list.map((m) => meterText(m, config().get('showNumbers', false))).join(' ') + (c ? ` ${c.text}` : '')
+    item.text = list.map((m) => meterText(m, config().get('showNumbers', false), BAR_ICONS)).join(' ') + (c ? ` ${c.text}` : '')
+    item.accessibilityInformation = { label: `Codex ${meterLabel(list)}${c ? ` ${c.text}` : ''}` }
     paint(item, CODEX_COLOR, Math.max(...list.map((m) => m.percentUsed)), c?.percent)
     item.tooltip = tooltip(list, 'Codex (ChatGPT) usage', CODEX_COLOR, codex.at, codexError, c?.line)
     item.show()

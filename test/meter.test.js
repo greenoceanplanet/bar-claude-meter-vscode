@@ -20,6 +20,7 @@ test('meterText draws stacked bar', () => {
   const [m] = meters([{ kind: 'five_hour', percentUsed: 30, resetsAt: '2026-10-21T14:30:00Z' }], NOW, 4)
   assert.equal(meterText(m, true), '5h██▀⠀▏70% 2h30m')
   assert.equal(meterText(m, false), '5h██▀⠀▏')
+  assert.equal(meterText(m, false, true), '5h$(bcm-full)$(bcm-full)$(bcm-top)$(bcm-empty)$(bcm-end)')
 })
 
 test('contextText', () => {

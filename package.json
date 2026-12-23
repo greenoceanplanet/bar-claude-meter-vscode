@@ -2,7 +2,7 @@
   "name": "bar-claude-meter-vscode",
   "displayName": "Claude/Codex Bar Meter",
   "description": "Claude and Codex (ChatGPT) 5-hour / weekly usage limits and context as bars in the VS Code status bar",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "greenoceanplanet",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -18,6 +18,13 @@
     "commands": [
       { "command": "barClaudeMeter.refresh", "title": "Claude/Codex Bar Meter: Refresh" }
     ],
+    "icons": {
+      "bcm-full": { "description": "Bar cell: full", "default": { "fontPath": "assets/bar.woff2", "fontCharacter": "\\E001" } },
+      "bcm-top": { "description": "Bar cell: top", "default": { "fontPath": "assets/bar.woff2", "fontCharacter": "\\E002" } },
+      "bcm-bottom": { "description": "Bar cell: bottom", "default": { "fontPath": "assets/bar.woff2", "fontCharacter": "\\E003" } },
+      "bcm-empty": { "description": "Bar cell: empty", "default": { "fontPath": "assets/bar.woff2", "fontCharacter": "\\E004" } },
+      "bcm-end": { "description": "Bar cell: end", "default": { "fontPath": "assets/bar.woff2", "fontCharacter": "\\E005" } }
+    },
     "configuration": {
       "title": "Claude/Codex Bar Meter",
       "properties": {

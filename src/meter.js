@@ -61,6 +61,11 @@ function glyph(c) {
   return c.top && c.bottom ? '█' : c.top ? '▀' : c.bottom ? '▄' : '⠀'
 }
 
+/** The same cells from the extension's own icon font (scripts/build-font.py). */
+function iconGlyph(c) {
+  return `$(bcm-${c.top && c.bottom ? 'full' : c.top ? 'top' : c.bottom ? 'bottom' : 'empty'})`
+}
+
 /** @param {RateLimit[]} limits @returns {Meter[]} */
 function meters(limits, now, width) {
   return sortLimits(limits).flatMap((limit) => {
@@ -84,12 +89,18 @@ function meters(limits, now, width) {
 
 /**
  * "5h██▀▀▀ ▏" (+ "62% 2h05m" with numbers). No left edge: ▕ draws at the right of its cell,
- * so it would leave a gap after the label. @param {Meter} m
+ * so it would leave a gap after the label.
+ * icons: macOS takes each block character from a different fallback font, so their sizes don't match. @param {Meter} m
  */
-function meterText(m, showNumbers) {
-  const bar = `${m.cells.map(glyph).join('')}▏`
+function meterText(m, showNumbers, icons = false) {
+  const bar = icons ? `${m.cells.map(iconGlyph).join('')}$(bcm-end)` : `${m.cells.map(glyph).join('')}▏`
   if (!showNumbers) return `${m.label}${bar}`
   return `${m.label}${bar}${m.percentLeft}%${m.timeLeft ? ` ${m.timeLeft}` : ''}`
+}
+
+/** For screen readers, which would otherwise read every icon's name. @param {Meter[]} list */
+function meterLabel(list) {
+  return list.map((m) => `${m.label} ${m.percentLeft}%${m.timeLeft ? ` ${m.timeLeft}` : ''}`).join(', ')
 }
 
 /** "850", "12k", "1.2M". */
@@ -147,6 +158,6 @@ function limitsFromUsage(body) {
 }
 
 module.exports = {
-  labelFor, sortLimits, msLeft, formatLeft, barCells, glyph, meters, meterText,
+  labelFor, sortLimits, msLeft, formatLeft, barCells, glyph, meters, meterText, meterLabel,
   formatTokens, contextWindowFor, contextText, meterSvg, limitsFromUsage,
 }
